@@ -34,12 +34,12 @@ const PRODUCTS = [
 ];
 $('#rail').innerHTML = PRODUCTS.map(p => `<article class="panel" id="p-${p.id}" style="--pos:${p.pos}">
   <img src="img/${p.id}.webp" srcset="img/${p.id}-s.webp 900w, img/${p.id}.webp 1536w" sizes="100vw" alt="${p.alt}">
-  <h2>${p.name}</h2><div class="spec glass"><p>${p.text}</p><ul class="codes" aria-label="Grades">${p.codes.map(c => `<li>${c}</li>`).join('')}</ul>
+  <h2>${p.name}</h2><div class="spec glass"><i class="frost" aria-hidden="true"><b><img src="img/${p.id}-b.webp" alt=""></b></i><p>${p.text}</p><ul class="codes" aria-label="Grades">${p.codes.map(c => `<li>${c}</li>`).join('')}</ul>
   ${p.good ? `<ul class="good">${p.good.map(c => `<li>${c}</li>`).join('')}</ul>` : ''}${p.uses ? `<h3>Used in</h3><p class="uses">${p.uses}</p>` : ''}
   ${p.phr ? `<h3>Recommended PHR</h3><dl class="phr">${Object.entries(p.phr).map(([k, v]) => `<div><dt>${k}</dt><i style="--v:${v / 60}"></i><dd>${v}</dd></div>`).join('')}</dl>` : ''}</div></article>`).join('');
 $('#tabs').innerHTML = PRODUCTS.map((p, i) => `<button type="button" aria-pressed="${!i}">${p.tab}</button>`).join('');
 $('#pick').innerHTML = PRODUCTS.map(p => `<option>${p.name}</option>`).join('') + '<option>Supplying scrap</option>';
-const products = $('#products'), panels = $$('.panel'), photos = panels.map(p => p.querySelector('img')), tabs = $$('#tabs button');
+const products = $('#products'), panels = $$('.panel'), photos = panels.map(p => p.querySelector('img')), specs = $$('.spec'), frosts = $$('.frost img'), tabs = $$('#tabs button');
 
 /* ---- the reel: 144 path-traced frames, loaded coarse to fine ---- */
 const TOTAL = 144, FW = 1088, FH = 918, reel = $('#reel'), ctx = reel.getContext('2d');
@@ -79,6 +79,7 @@ function measure() {
   reel.width = W * D; reel.height = H * D; drawn = '';
   pin = W >= 900 && innerHeight >= 640 && !still; products.classList.toggle('pin', pin);
   if (!pin) { panels.forEach(p => { p.style.transform = ''; p.style.visibility = ''; }); photos.forEach(p => p.style.transform = ''); }
+  else specs.forEach(e => { e.style.setProperty('--x', `${-e.offsetLeft - e.clientLeft}px`); e.style.setProperty('--y', `${-e.offsetTop - e.clientTop}px`); });
   for (const e of tracked) { const r = e.getBoundingClientRect(); boxes.set(e, { y: r.top + scrollY, height: r.height }); }
   dirty = true;
 }
@@ -122,7 +123,7 @@ function playProducts(r) {
   panels.forEach((p, i) => {
     const d = i - x, on = d > -1 && d < 1; p.style.visibility = on ? 'visible' : 'hidden'; if (!on) { p.classList.remove('on'); return; }
     p.style.zIndex = i; p.style.transform = `translate3d(${d > 0 ? d * 100 : d * 28}%,0,0)`;
-    photos[i].style.transform = `translate3d(${d > 0 ? -d * 55 : 0}%,0,0) scale(${1.06 + Math.abs(d) * .1})`; p.classList.toggle('on', Math.abs(d) < .35);
+    photos[i].style.transform = frosts[i].style.transform = `translate3d(${d > 0 ? -d * 55 : 0}%,0,0) scale(${1.06 + Math.abs(d) * .1})`; p.classList.toggle('on', Math.abs(d) < .35);
   });
   const now = Math.round(x); tabs.forEach((t, i) => t.setAttribute('aria-pressed', i === now));
 }
@@ -156,7 +157,7 @@ function tick(now) {
 }
 if (matchMedia('(hover:hover) and (pointer:fine)').matches && !still) addEventListener('pointermove', e => tiltTo = e.clientX / innerWidth * 2 - 1, { passive: true });
 let lastW = 0; addEventListener('resize', () => { if (innerWidth !== lastW || !small) { lastW = innerWidth; measure(); } });
-measure(); requestAnimationFrame(tick); new ResizeObserver(measure).observe(document.body);
+measure(); requestAnimationFrame(tick); const sized = new ResizeObserver(measure); [document.body, ...specs].forEach(e => sized.observe(e));
 
 $('#ask').onsubmit = e => {
   e.preventDefault(); const d = new FormData(e.target);
