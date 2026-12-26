@@ -15,7 +15,7 @@ def one(f):
     a[..., 3] *= fade * shadow * (a[..., 3] < 250) + hard * (1 - shadow * (a[..., 3] < 250)); a[a[..., 3] < 1] = 0
     im = Image.fromarray(a.round().astype(np.uint8)); n = os.path.basename(f)[:3]
     im.save(f'{DST}/l/{n}.webp', quality=80, alpha_quality=85, method=4)
-    if int(n) % 2 == 0 or n == '143': im.resize((640, 540), Image.LANCZOS).save(f'{DST}/s/{n}.webp', quality=74, alpha_quality=80, method=4)
+    im.resize((640, 540), Image.LANCZOS).save(f'{DST}/s/{n}.webp', quality=74, alpha_quality=80, method=4)
 if __name__ == '__main__':
     for d in 'ls': os.makedirs(f'{DST}/{d}', exist_ok=True)
     fs = [f for f in sorted(glob.glob(SRC + '/???.png')) if not os.path.exists(f'{DST}/l/{os.path.basename(f)[:3]}.webp')]

@@ -32,6 +32,7 @@ a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
 .s1{opacity:1;background:radial-gradient(90% 80% at 70% 40%,#fff,transparent 70%),linear-gradient(180deg,#dfe9e4,#f4f7f5 62%,#d9e2dc)}
 .s2{background:radial-gradient(70% 70% at 50% 40%,#e9ffe9,transparent 70%),linear-gradient(180deg,#8fd3a2,#d6f0db 60%,#a5d3b0)}
 .s3{background:radial-gradient(70% 70% at 50% 40%,#fff,transparent 72%),linear-gradient(180deg,#9fbcff,#e4edff 60%,#b9ccf5)}
+.sky,.ghost,.cap,#lead{will-change:transform,opacity}
 #reel{inset:0;width:100%;height:100%}
 #h1{left:var(--pad);top:15vh;font-size:min(9.8vw,16.2vh);will-change:transform}
 #lead{left:var(--pad);bottom:max(7vh,40px);width:min(25rem,80vw)}#lead p{font-size:1.2rem;margin-bottom:20px}

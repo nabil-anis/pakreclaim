@@ -43,17 +43,25 @@ const products = $('#products'), panels = $$('.panel'), photos = panels.map(p =>
 
 /* ---- the reel: 144 path-traced frames, loaded coarse to fine ---- */
 const TOTAL = 144, FW = 1088, FH = 918, reel = $('#reel'), ctx = reel.getContext('2d');
-let small = innerWidth < 900; const frames = [];
+let small = innerWidth < 900;
 const url = i => (window.FRAMES || {})[i] || `f/${small ? 's' : 'l'}/${String(i).padStart(3, '0')}.webp`;
-const step = small ? 2 : 1;
-const queue = []; for (const s of [16, 8, 4, 2, 1]) if (s >= step) for (let i = 0; i < TOTAL; i += s) if (!queue.includes(i)) queue.push(i);
+const queue = []; for (const s of [16, 8, 4, 2, 1]) for (let i = 0; i < TOTAL; i += s) if (!queue.includes(i)) queue.push(i);
 if (still) queue.length = 9;
-let drawn = -1;
-function pull() {
-  if (!queue.length) return;
-  const i = queue.shift(), im = new Image();
-  im.onload = () => { (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => { frames[i] = im; drawn = -1; pull(); }); };
-  im.onerror = pull; im.src = url(i);
+/* files stay compressed; only frames near the scroll position are kept decoded, off the main thread, so drawing never waits */
+const files = [], frames = [], busy = new Set(), NEAR = 12, coarse = i => i % 16 === 0;
+let drawn = '', at = 0;
+async function pull() {
+  while (queue.length) { const i = queue.shift(); try { files[i] = await (await fetch(url(i))).blob(); decode(); } catch { /* a missing frame falls back to its neighbour */ } }
+}
+function decode() {
+  for (let i = 0; i < TOTAL; i++) if (frames[i] && !coarse(i) && Math.abs(i - at) > NEAR + 4) { frames[i].close(); frames[i] = null; }
+  while (busy.size < 4) {
+    let best = -1, far = 1e9;
+    for (let i = 0; i < TOTAL; i++) { const d = Math.abs(i - at) + (coarse(i) ? 0 : .5); if (files[i] && !frames[i] && !busy.has(i) && (d <= NEAR || coarse(i)) && d < far) { far = d; best = i; } }
+    if (best < 0) return;
+    busy.add(best);
+    createImageBitmap(files[best]).then(b => { frames[best] = b; drawn = ''; }, () => { files[best] = null; }).then(() => { busy.delete(best); decode(); });
+  }
 }
 for (let k = 0; k < 6; k++) pull();
 function nearest(f) { for (let d = 0; d < TOTAL; d++) { if (frames[f - d]) return f - d; if (frames[f + d]) return f + d; } return -1; }
@@ -64,25 +72,34 @@ const SIZE = [[0, 1.10], [.24, 1.05], [.4, 1], [.6, 1.02], [.72, 1.08], [1, 1.12
 const RISE = [[0, .575], [.17, .44], [1, .44]];                          // phones: centre height
 const story = $('#top'), caps = $$('.story [data-at]').map(e => ({ e, at: e.dataset.at.split(' ').map(Number), ghost: e.classList.contains('ghost') }));
 const h1 = $('#h1'), lead = $('#lead'), s2 = $('.s2'), s3 = $('.s3'), pill = $('.steps i'), stepEls = $$('.steps li');
-let W, H, D, pin, tilt = 0, tiltTo = 0;
+let W, H, D, VH, pin, tilt = 0, tiltTo = 0, rest = 0;
 
 function measure() {
-  W = document.documentElement.clientWidth; H = $('.stage').clientHeight; D = Math.min(devicePixelRatio || 1, small ? 2 : 1.75);
-  reel.width = W * D; reel.height = H * D; drawn = -1;
+  W = document.documentElement.clientWidth; H = $('.stage').clientHeight; VH = innerHeight; D = Math.min(devicePixelRatio || 1, small ? 1.5 : Math.max(1, 1200 / H));   // no more pixels than the frames hold
+  reel.width = W * D; reel.height = H * D; drawn = '';
   pin = W >= 900 && innerHeight >= 640 && !still; products.classList.toggle('pin', pin);
   if (!pin) { panels.forEach(p => { p.style.transform = ''; p.style.visibility = ''; }); photos.forEach(p => p.style.transform = ''); }
+  for (const e of tracked) { const r = e.getBoundingClientRect(); boxes.set(e, { y: r.top + scrollY, height: r.height }); }
+  dirty = true;
 }
-const inView = el => { const r = el.getBoundingClientRect(); return r.bottom > -80 && r.top < innerHeight + 80 && r; };
+/* positions are measured once per layout, never while scrolling */
+const boxes = new Map(); let dirty = true, Y = scrollY;
+const inView = el => { const b = boxes.get(el), top = b.y - Y; return top + b.height > -VH && top < VH * 2 && { top, height: b.height }; };
 
 function playStory(p) {
-  const f = nearest(Math.round(track(FRAME, p))), shift = small ? 0 : track(SHIFT, p) + tilt * .008;
-  const key = f + '|' + shift.toFixed(4) + '|' + p.toFixed(4);
-  if (f >= 0 && key !== drawn) {
-    drawn = key; const im = frames[f];
+  const exact = track(FRAME, p), whole = Math.round(exact), f = exact + (whole - exact) * rest, shift = small ? 0 : track(SHIFT, p) + tilt * .008;
+  if (Math.abs(f - at) >= .5) { at = whole; decode(); }
+  let a = Math.floor(f), b = a + 1, mix = f - a;                          // between two frames, blend them
+  if (mix < .01 || !frames[a] || !frames[b]) { a = nearest(whole); mix = 0; }
+  const key = a + '|' + mix.toFixed(3) + '|' + shift.toFixed(5) + '|' + p.toFixed(5);
+  if (a >= 0 && key !== drawn) {
+    drawn = key;
     const s = (small ? Math.min(W * 1.28 / FW, H * .62 / FH) : Math.min(H * 1.04 / FH, W * .72 / FW)) * (small ? track([[0, .84], [.17, 1], [1, 1]], p) : track(SIZE, p)) * D;
-    const w = FW * s, h = FH * s;
-    ctx.clearRect(0, 0, reel.width, reel.height); ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(im, reel.width * (.5 + shift) - w / 2, reel.height * (small ? track(RISE, p) : .52) - h / 2, w, h);
+    const w = FW * s, h = FH * s, x = reel.width * (.5 + shift) - w / 2, y = reel.height * (small ? track(RISE, p) : .52) - h / 2;
+    ctx.clearRect(0, 0, reel.width, reel.height);
+    ctx.globalAlpha = 1 - mix; ctx.drawImage(frames[a], x, y, w, h);
+    if (mix) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = mix; ctx.drawImage(frames[b], x, y, w, h); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.globalAlpha = 1;
   }
   const out = ease(.05, .16, p);
   h1.style.transform = `translate3d(${-out * 40}vw,0,0)`; h1.style.opacity = 1 - out;
@@ -94,13 +111,13 @@ function playStory(p) {
     e.style.opacity = v; e.style.visibility = v < .02 ? 'hidden' : 'visible';
     e.style.transform = small ? `translate3d(0,${(1 - i) * 60 - o * 40}px,0)` : `translate3d(0,calc(-50% + ${(1 - i) * 90 - o * 90}px),0)`;
   }
-  const at = track([[0, 0], [.34, 0], [.46, 1], [.74, 1], [.86, 2], [1, 2]], p); pill.style.transform = `translateX(${at * 100}%)`;
-  stepEls.forEach((l, i) => l.classList.toggle('on', Math.round(at) === i));
+  const stage = track([[0, 0], [.34, 0], [.46, 1], [.74, 1], [.86, 2], [1, 2]], p); pill.style.transform = `translateX(${stage * 100}%)`;
+  stepEls.forEach((l, i) => l.classList.toggle('on', Math.round(stage) === i));
 }
 
 function playProducts(r) {
   if (!pin) return;
-  const n = panels.length, raw = clamp(-r.top / (r.height - innerHeight)) * n * .999, base = Math.min(Math.floor(raw), n - 1);
+  const n = panels.length, raw = clamp(-r.top / (r.height - VH)) * n * .999, base = Math.min(Math.floor(raw), n - 1);
   const x = Math.min(base + ease(.62, 1, raw - base), n - 1);        // each product holds, then hands over
   panels.forEach((p, i) => {
     const d = i - x, on = d > -1 && d < 1; p.style.visibility = on ? 'visible' : 'hidden'; if (!on) { p.classList.remove('on'); return; }
@@ -116,22 +133,30 @@ const say = $('.say'); if (!still) say.innerHTML = say.textContent.split(' ').ma
 const words = [...say.querySelectorAll('span')];
 const drift = $$('figure img, .bg'), solar = $('#solar'), sunImg = $('.stick img'), sunHead = $('.stick h2'), endTyre = $('.tyre');
 
-let P = 0, first = true;
-function tick() {
+const tracked = [story, products, say, solar, endTyre.parentElement, ...drift.map(e => e.parentElement)];
+let last = 0;
+function tick(now) {
+  requestAnimationFrame(tick);
+  /* easing follows the clock, not the refresh rate: same feel at 60, 120 and 240 Hz */
+  const dt = Math.min(now - last, 50) || 0; last = now;
+  const to = scrollY, gap = to - Y, moving = Math.abs(gap) > .1; Y = still || !moving ? to : Y + gap * (1 - Math.exp(-dt / 95));
+  const lean = tiltTo - tilt; tilt += lean * (1 - Math.exp(-dt / 260));
+  const calm = Math.abs(gap) < 2 ? 1 : 0; rest += (calm - rest) * (1 - Math.exp(-dt / 140)); if (Math.abs(calm - rest) < .002) rest = calm;
+  if (!dirty && !moving && drawn && rest === 1 && Math.abs(lean) < .002) return;
+  dirty = false;
   let r;
-  if (r = inView(story)) { const t = clamp(-r.top / (r.height - innerHeight)); P = first || still ? t : P + (t - P) * .14; if (Math.abs(t - P) < .0002) P = t; tilt += (tiltTo - tilt) * .06; playStory(P); first = false; }
+  if (r = inView(story)) playStory(clamp(-r.top / (r.height - VH)));
   if (r = inView(products)) playProducts(r);
   if (!still) {
-    if (r = inView(say)) { const t = clamp((innerHeight * .88 - r.top) / (innerHeight * .55 + r.height * .4)) * (words.length + 4); words.forEach((w, i) => w.style.setProperty('--o', clamp((t - i) / 4, .16))); }
-    for (const e of drift) { const q = inView(e.parentElement); if (q) e.style.transform = `translate3d(0,${((q.top + q.height / 2) / innerHeight - .5) * -6}%,0)`; }
-    if (r = inView(solar)) { const t = clamp((innerHeight - r.top) / (r.height + innerHeight)); sunImg.style.transform = `scale(${1.28 - t * .26})`; sunHead.style.transform = `translate3d(0,${(t - .4) * 16}vh,0)`; }
-    if (r = inView(endTyre.parentElement)) endTyre.style.transform = `translate3d(${(r.top / innerHeight) * 14}vw,0,0)`;
+    if (r = inView(say)) { const t = clamp((VH * .88 - r.top) / (VH * .55 + r.height * .4)) * (words.length + 4); words.forEach((w, i) => w.style.setProperty('--o', clamp((t - i) / 4, .16))); }
+    for (const e of drift) { const q = inView(e.parentElement); if (q) e.style.transform = `translate3d(0,${((q.top + q.height / 2) / VH - .5) * -6}%,0)`; }
+    if (r = inView(solar)) { const t = clamp((VH - r.top) / (r.height + VH)); sunImg.style.transform = `scale(${1.28 - t * .26})`; sunHead.style.transform = `translate3d(0,${(t - .4) * 16}vh,0)`; }
+    if (r = inView(endTyre.parentElement)) endTyre.style.transform = `translate3d(${(r.top / VH) * 14}vw,0,0)`;
   }
-  requestAnimationFrame(tick);
 }
 if (matchMedia('(hover:hover) and (pointer:fine)').matches && !still) addEventListener('pointermove', e => tiltTo = e.clientX / innerWidth * 2 - 1, { passive: true });
 let lastW = 0; addEventListener('resize', () => { if (innerWidth !== lastW || !small) { lastW = innerWidth; measure(); } });
-measure(); tick();
+measure(); requestAnimationFrame(tick); new ResizeObserver(measure).observe(document.body);
 
 $('#ask').onsubmit = e => {
   e.preventDefault(); const d = new FormData(e.target);
